@@ -1,5 +1,5 @@
 ---
-name: Explain in HTML
+name: explain-in-html
 description: >-
   Generate two standalone Vue 3 single-file HTML pages that visualize a SQL DDL
   schema (table list plus ER diagram) or a GraphQL SDL API. Uses a pinned Vue

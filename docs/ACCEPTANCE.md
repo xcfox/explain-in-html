@@ -20,7 +20,7 @@
 - 组装产物真实 boot：两页在预装 Vue 的 DOM 中执行内联脚本并 mount，控制台无错误（不仅编译单组件模板）
 - 表结构搜索语义：关键字只过滤导航，主栏卡片仍为全部（与原实现一致）
 - API 窄屏：视口不足时详情为覆盖层，主栏不被 320px 最小栏挤占
-- SKILL.md 含 YAML frontmatter（`name: Explain in HTML` 与 description）
+- SKILL.md 含 YAML frontmatter（`name: explain-in-html` 与 description）
 - 组件卸载与计时器：`useListeners` 已触发的 timeout/raf 不滞留登记表（测试依赖 happy-dom，只装在 `os.tmpdir()` 下的临时目录，不进产物）
 - 内联脚本：`vm.Script` 与 `node --check`；多行 import 改写不残留 ESM
 - Vue 模板编译：【需联网·可缓存】固定 3.5.13 完整构建 `Vue.compile` 编译全部组件模板

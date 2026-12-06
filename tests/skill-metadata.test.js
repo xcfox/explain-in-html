@@ -10,7 +10,7 @@ test("SKILL.md 含 YAML frontmatter：name 与 description", () => {
   const body = m[1];
   const name = body.match(/^name:\s*(.+)$/m);
   assert.ok(name, "缺少 name");
-  assert.equal(name[1].trim(), "Explain in HTML");
+  assert.equal(name[1].trim(), "explain-in-html");
   assert.match(body, /^description:\s*/m);
   const desc = body.includes("description: >-")
     ? body.split(/description:\s*>-\s*/)[1]
