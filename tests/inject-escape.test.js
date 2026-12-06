@@ -27,6 +27,17 @@ test("tokenizeSDL 不把用户文本当 HTML 插入：token.text 保持原文，
   assert.ok(toks.some(t => t.text.includes("<b>")));
 });
 
+test("tokenizeSDL 将字段/参数名关联到被引用的自定义类型（忽略内置标量）", () => {
+  const types = { CreateTaskInput: { kind: "input" }, Task: { kind: "object" } };
+  const toks = tokenizeSDL("createTask(id: ID!, input: CreateTaskInput!, items: [Task!]!): Task!", types);
+  const idTok = toks.find(t => t.cls === "tk-field" && t.text === "id");
+  const inputTok = toks.find(t => t.cls === "tk-field" && t.text === "input");
+  const itemsTok = toks.find(t => t.cls === "tk-field" && t.text === "items");
+  assert.equal(idTok.refType, undefined);
+  assert.equal(inputTok.refType, "CreateTaskInput");
+  assert.equal(itemsTok.refType, "Task");
+});
+
 test("tokenizeTS 识别具名类型引用", () => {
   const toks = tokenizeTS("type Id = TaskId", { TaskId: "string" });
   assert.ok(toks.some(t => t.ts === "TaskId"));

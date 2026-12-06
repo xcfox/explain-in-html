@@ -401,18 +401,20 @@
 
   /* ── 悬停预览 tooltip ───────────────────── */
   #tip {
-    position: fixed; z-index: 60; display: none; max-width: 380px;
+    position: fixed; z-index: 60; display: none; max-width: min(440px, calc(100vw - 24px));
+    max-height: min(72vh, 520px); overflow-y: auto; overscroll-behavior: contain;
     background: color-mix(in srgb, var(--panel) 96%, transparent);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px;
-    box-shadow: var(--shadow); pointer-events: none; font-size: 12px;
+    box-shadow: var(--shadow); pointer-events: auto; font-size: 12px;
   }
   .tp-head { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
   .tp-head b { font: 600 12.5px var(--mono); color: var(--ink); }
   .tp-head .dom { margin-left: auto; color: var(--ink3); font-size: 10.5px; }
-  .tp-sdl {
-    font: 11.5px/1.62 var(--mono); white-space: pre; overflow: hidden;
+  pre.sdl.tp-sdl, .tp-sdl {
+    padding: 0; border: 0; background: none;
+    font: 11.5px/1.62 var(--mono); white-space: pre; overflow-x: auto;
     color: var(--ink2);
   }
   .tp-foot {
@@ -426,6 +428,13 @@
   a.tk-type { transition: opacity .12s var(--ease); text-underline-offset: 2.5px; }
   a.tk-type:hover { text-decoration: underline; }
   .tk-field { color: var(--tk-field); }
+  .tk-field.tk-ref {
+    cursor: help;
+    text-decoration: underline dotted color-mix(in srgb, var(--tk-type) 42%, transparent);
+    text-underline-offset: 3px;
+    transition: text-decoration-color .12s var(--ease);
+  }
+  .tk-field.tk-ref:hover { text-decoration-color: var(--tk-type); }
   .tk-str   { color: var(--tk-str); }
   .tk-num   { color: var(--tk-num); }
   .tk-com   { color: var(--tk-com); font-style: italic; }
@@ -573,6 +582,17 @@ function tokenizeSDL(src, types = {}) {
       } else out.push({ text: tok, cls: "tk-field" });
     } else if (/\s/.test(tok)) out.push({ text: tok, cls: "" });
     else out.push({ text: tok, cls: "tk-pun" });
+  }
+  // 将 `field: [CustomType!]!` 中的字段/参数名（含 input/type 等同名参数）关联到被引用的自定义类型，支持悬停变量查看类型详情。
+  for (let i = 0; i < out.length; i++) {
+    if (out[i].cls !== "tk-field" && out[i].cls !== "tk-kw") continue;
+    let j = i + 1;
+    while (j < out.length && out[j].cls === "") j++;
+    if (j >= out.length || out[j].cls !== "tk-pun" || out[j].text !== ":") continue;
+    out[i].cls = "tk-field";
+    j++;
+    while (j < out.length && (out[j].cls === "" || (out[j].cls === "tk-pun" && (out[j].text === "[" || out[j].text === "]" || out[j].text === "!")))) j++;
+    if (j < out.length && out[j].name) out[i].refType = out[j].name;
   }
   return out;
 }
@@ -1199,10 +1219,16 @@ function useCollapse(Vue, { key = API_COLLAPSE_KEY, storage } = {}) {
     collapsed.value = next;
     persist.writeJSON(key, next);
   }
+  function setOpen(id) {
+    if (!collapsed.value[id]) return;
+    const next = { ...collapsed.value, [id]: false };
+    collapsed.value = next;
+    persist.writeJSON(key, next);
+  }
   function isClosed(id, forceOpen) {
     return !forceOpen && !!collapsed.value[id];
   }
-  return { collapsed, toggle, isClosed };
+  return { collapsed, toggle, setOpen, isClosed };
 }
 
   return { useCollapse };
@@ -1315,6 +1341,40 @@ function useTooltip(Vue, { delay = 260 } = {}) {
 })();
 
 
+/* ---- runtime/composables/use-hash-nav.js ---- */
+__eih["runtime/composables/use-hash-nav.js"] = (() => {
+const useListeners = __eih["runtime/composables/use-listeners.js"].useListeners;
+
+/** hashchange 导航。允许读 location.hash；不查询组件内部 DOM。 */
+function useHashNav(Vue, { onHash }) {
+  const { onMounted } = Vue;
+  const { listen } = useListeners(Vue);
+
+  function read() {
+    if (typeof location === "undefined") return "";
+    return decodeURIComponent((location.hash || "").replace(/^#/, ""));
+  }
+  function setHash(name) {
+    if (typeof location === "undefined") return;
+    const next = name ? "#" + name : "";
+    if (location.hash !== next) {
+      try { history.replaceState(null, "", next || location.pathname + location.search); }
+      catch { location.hash = next; }
+    }
+  }
+
+  onMounted(() => {
+    listen(typeof window !== "undefined" ? window : null, "hashchange", () => onHash && onHash(read()));
+    if (onHash) onHash(read());
+  });
+
+  return { read, setHash };
+}
+
+  return { useHashNav };
+})();
+
+
 /* ---- runtime/components/sdl-highlight.js ---- */
 __eih["runtime/components/sdl-highlight.js"] = (() => {
 const tokenizeSDL = __eih["core/highlight.js"].tokenizeSDL;
@@ -1329,21 +1389,28 @@ function define(Vue) {
     props: {
       source: { type: String, default: "" },
       types: { type: Object, default: () => ({}) },
+      selfType: { type: String, default: "" },
+      interactive: { type: Boolean, default: true },
     },
-    emits: ["open-type"],
+    emits: ["open-type", "tip", "tip-hide"],
     setup(props, { emit }) {
       const tokens = computed(() => tokenizeSDL(props.source, props.types));
       function onType(e, typ) {
-        // 边界：若页面上已有 hash 锚点 #type-name，允许默认跳转；否则打开详情 tab。
-        const local = typeof document !== "undefined" && typ && document.getElementById("type-" + typ);
-        if (!local || e.metaKey || e.ctrlKey) {
-          e.preventDefault();
-          emit("open-type", typ, e);
-        }
+        if (!props.interactive || !typ) return;
+        emit("tip-hide");
+        emit("open-type", typ, e);
       }
-      return { tokens, onType };
+      function onEnter(e, typ) {
+        if (!props.interactive || !typ || typ === props.selfType) return;
+        emit("tip", typ, e.currentTarget);
+      }
+      function onLeave() {
+        if (!props.interactive) return;
+        emit("tip-hide");
+      }
+      return { tokens, onType, onEnter, onLeave };
     },
-    template: `<pre class="sdl"><template v-for="(tok, i) in tokens" :key="i"><a v-if="tok.href" class="tk-type" :href="tok.href" @click="onType($event, tok.name)">{{ tok.text }}</a><span v-else-if="tok.cls" :class="tok.cls">{{ tok.text }}</span><template v-else>{{ tok.text }}</template></template></pre>`,
+    template: `<pre class="sdl"><template v-for="(tok, i) in tokens" :key="i"><a v-if="interactive && tok.href" class="tk-type" :href="tok.href" @click="onType($event, tok.name)" @mouseenter="onEnter($event, tok.name)" @mouseleave="onLeave">{{ tok.text }}</a><span v-else-if="interactive && tok.refType && tok.refType !== selfType" class="tk-field tk-ref" @mouseenter="onEnter($event, tok.refType)" @mouseleave="onLeave">{{ tok.text }}</span><span v-else-if="tok.cls" :class="tok.cls">{{ tok.text }}</span><template v-else>{{ tok.text }}</template></template></pre>`,
   };
 }
 
@@ -1390,7 +1457,7 @@ function define(Vue) {
   return {
     name,
     props: { op: { type: Object, required: true }, types: { type: Object, required: true } },
-    emits: ["open-type"],
+    emits: ["open-type", "tip", "tip-hide"],
     setup(props) {
       const sig = computed(() => sigText(props.op));
       const kindCls = computed(() => props.op.kind ? props.op.kind[0] : "");
@@ -1399,7 +1466,7 @@ function define(Vue) {
     },
     template: `<div class="op-row" :id="'op-' + op.name">
       <span class="chip-kind" :class="kindCls">{{ kindLabel }}</span>
-      <sdl-highlight :source="sig" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)"></sdl-highlight>
+      <sdl-highlight :source="sig" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)" @tip="(name, el) => $emit('tip', name, el)" @tip-hide="$emit('tip-hide')"></sdl-highlight>
     </div>`,
   };
 }
@@ -1421,7 +1488,7 @@ function define(Vue) {
   return {
     name,
     props: { name: { type: String, required: true }, types: { type: Object, required: true }, withId: { type: Boolean, default: false } },
-    emits: ["open-type"],
+    emits: ["open-type", "tip", "tip-hide"],
     setup(props) {
       const t = computed(() => props.types[props.name] || {});
       const label = computed(() => (KIND_LABEL[t.value.kind] || t.value.kind || "").toUpperCase());
@@ -1435,7 +1502,7 @@ function define(Vue) {
         <span class="t-exp-name">{{ name }}</span>
       </div>
       <div v-if="t.description" class="t-desc">{{ t.description }}</div>
-      <sdl-highlight :source="t.sdl" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)"></sdl-highlight>
+      <sdl-highlight :source="t.sdl" :types="types" :self-type="name" @open-type="(n, ev) => $emit('open-type', n, ev)" @tip="(n, el) => $emit('tip', n, el)" @tip-hide="$emit('tip-hide')"></sdl-highlight>
     </div>`,
   };
 }
@@ -1477,7 +1544,7 @@ function define(Vue) {
       <div class="t-desc">{{ t.description || "" }}</div>
       <h2 class="sec">定义 <span class="n">SDL</span></h2>
       <div class="card">
-        <sdl-highlight :source="t.sdl" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)"></sdl-highlight>
+        <sdl-highlight :source="t.sdl" :types="types" :self-type="name" @open-type="(n, ev) => $emit('open-type', n, ev)" @tip="(n, el) => $emit('tip', n, el)" @tip-hide="$emit('tip-hide')"></sdl-highlight>
       </div>
       <template v-if="refs.length">
         <h2 class="sec">引用 <span class="n">REFERENCES · {{ refs.length }}</span></h2>
@@ -1488,7 +1555,7 @@ function define(Vue) {
       <template v-if="users.length">
         <h2 class="sec">使用此类型的操作 <span class="n">USED BY · {{ users.length }}</span></h2>
         <div class="card">
-          <a v-for="u in users" :key="u.name" class="use-row" :href="'#op-' + u.name" @click="$emit('go-op', u.name)">
+          <a v-for="u in users" :key="u.name" class="use-row" :href="'#op-' + u.name" @click="$emit('go-op', u.name, $event)">
             <span class="qm" :class="initial(u.kind)">{{ initial(u.kind).toUpperCase() }}</span>
             <span class="nm">{{ u.name }}</span>
             <span class="ds">{{ u.description || "" }}</span>
@@ -1520,9 +1587,9 @@ function define() {
       </div>
       <div class="dom-body">
         <div v-if="sec.ops.length" class="card">
-          <api-op-row v-for="o in sec.ops" :key="o.name" :op="o" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)"></api-op-row>
+          <api-op-row v-for="o in sec.ops" :key="o.name" :op="o" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)" @tip="(n, el) => $emit('tip', n, el)" @tip-hide="$emit('tip-hide')"></api-op-row>
         </div>
-        <api-type-expand v-for="e in sec.expands" :key="e.name" :name="e.name" :types="types" :with-id="e.withId" @open-type="(name, ev) => $emit('open-type', name, ev)"></api-type-expand>
+        <api-type-expand v-for="e in sec.expands" :key="e.name" :name="e.name" :types="types" :with-id="e.withId" @open-type="(name, ev) => $emit('open-type', name, ev)" @tip="(n, el) => $emit('tip', n, el)" @tip-hide="$emit('tip-hide')"></api-type-expand>
         <template v-if="sec.restTypes.length">
           <div class="t-sub">类型 <span class="n">{{ sec.restTypes.length }}</span></div>
           <div class="tchips">
@@ -1747,6 +1814,7 @@ function define() {
   return {
     name,
     props: {
+      tipId: { type: String, default: "tip" },
       show: { type: Boolean, default: false },
       stylePos: { type: Object, default: () => ({ display: "none" }) },
       variant: { type: String, default: "" },
@@ -1761,7 +1829,7 @@ function define() {
       }
       return { setRoot };
     },
-    template: `<div class="eih-tip" id="tip" :class="{ 'is-ts': variant === 'ts' }" :style="stylePos" :ref="setRoot" @mouseenter="$emit('enter')" @mouseleave="$emit('leave')"><slot></slot></div>`,
+    template: `<div class="eih-tip" :id="tipId" :class="{ 'is-ts': variant === 'ts' }" :style="stylePos" :ref="setRoot" @mouseenter="$emit('enter')" @mouseleave="$emit('leave')"><slot></slot></div>`,
   };
 }
 
@@ -1787,12 +1855,13 @@ const usePersistent = __eih["runtime/composables/use-persistent.js"].usePersiste
 const useTooltip = __eih["runtime/composables/use-tooltip.js"].useTooltip;
 const useMedia = __eih["runtime/composables/use-media.js"].useMedia;
 const useListeners = __eih["runtime/composables/use-listeners.js"].useListeners;
+const useHashNav = __eih["runtime/composables/use-hash-nav.js"].useHashNav;
 
 const tag = "api-explorer";
 const name = "ApiExplorer";
 
 function define(Vue) {
-  const { computed, ref, onMounted } = Vue;
+  const { computed, ref, nextTick, onMounted } = Vue;
   return {
     name,
     props: { api: { type: Object, required: true } },
@@ -1824,29 +1893,107 @@ function define(Vue) {
         const t = n && types.value[n];
         return t ? Object.assign({ name: n }, tipSdlPreview(t)) : null;
       });
+      function afterTick(fn) {
+        if (typeof nextTick === "function") nextTick(fn);
+        else fn();
+      }
       function tabClass(n) {
         const t = types.value[n];
         return "tab" + kindClass(t && t.kind);
       }
+      function scrollToId(id, behavior = "smooth") {
+        const el = typeof document !== "undefined" && document.getElementById(id);
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior, block: "start" });
+      }
+      const hashNav = useHashNav(Vue, {
+        onHash: raw => {
+          if (!raw) return;
+          if (raw.startsWith("type-")) {
+            const n = raw.slice(5);
+            if (!types.value[n]) return;
+            const sec = sections.value.find(s => s.expands.some(e => e.name === n && e.withId));
+            if (sec) {
+              if (sec.closed) collapse.setOpen(sec.key);
+              afterTick(() => scrollToId("type-" + n, "auto"));
+            } else {
+              tabs.open(n);
+            }
+          } else if (raw.startsWith("op-")) {
+            const opName = raw.slice(3);
+            const sec = sections.value.find(s => s.ops.some(o => o.name === opName));
+            if (sec && sec.closed) collapse.setOpen(sec.key);
+            afterTick(() => scrollToId("op-" + opName, "auto"));
+          }
+        },
+      });
       function openTab(n, ev) {
+        tip.hide();
         if (ev && ev.defaultPrevented === false) {
           const local = typeof document !== "undefined" && document.getElementById("type-" + n);
-          if (local && !ev.metaKey && !ev.ctrlKey) return;
+          if (local && !ev.metaKey && !ev.ctrlKey) {
+            const sec = sections.value.find(s => s.expands.some(e => e.name === n && e.withId));
+            if (sec && sec.closed) {
+              ev.preventDefault && ev.preventDefault();
+              collapse.setOpen(sec.key);
+              if (overlay.value) tabs.closeAll();
+              hashNav.setHash("type-" + n);
+              afterTick(() => scrollToId("type-" + n, "smooth"));
+              return;
+            }
+            if (overlay.value) tabs.closeAll();
+            return;
+          }
           ev.preventDefault && ev.preventDefault();
         }
         tabs.open(n);
+        hashNav.setHash("type-" + n);
       }
-      function goOp(name) {
-        const el = typeof document !== "undefined" && document.getElementById("op-" + name);
-        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      function goOp(name, ev) {
+        tip.hide();
+        const sec = sections.value.find(s => s.ops.some(o => o.name === name));
+        const wasClosed = !!(sec && sec.closed);
+        if (wasClosed) {
+          ev && ev.preventDefault && ev.preventDefault();
+          collapse.setOpen(sec.key);
+        }
+        if (overlay.value) tabs.closeAll();
+        if (wasClosed) {
+          hashNav.setHash("op-" + name);
+          afterTick(() => scrollToId("op-" + name, "smooth"));
+        } else {
+          scrollToId("op-" + name, "smooth");
+        }
       }
       function onResize(w) { paneW.value = w; }
       function onCommit(w) { persist.writeText(API_PANE_KEY, w); }
       function showTip(n, el) { tip.show({ payload: n, anchor: el, kind: "type" }); }
+      function isEditable(el) {
+        if (!el) return false;
+        const t = el.tagName;
+        return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || !!el.isContentEditable;
+      }
+      function onKeydown(ev) {
+        if (ev.key === "Escape") {
+          if (tip.tip.show) { tip.hide(); return; }
+          if (overlay.value && tabs.hasTabs.value) { tabs.closeAll(); return; }
+          const ae = typeof document !== "undefined" && document.activeElement;
+          if (ae && ae.id === "search" && ae.blur) ae.blur();
+          return;
+        }
+        if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !isEditable(ev.target)) {
+          const el = typeof document !== "undefined" && document.getElementById("search");
+          if (el && el.focus) {
+            ev.preventDefault();
+            el.focus();
+            if (el.select) el.select();
+          }
+        }
+      }
       onMounted(() => {
         listen(typeof window !== "undefined" ? window : null, "resize", () => {
           paneW.value = clampApiPane(paneW.value, viewport.value, { overlay: overlay.value });
         });
+        listen(typeof window !== "undefined" ? window : null, "keydown", onKeydown);
       });
       const tipShow = computed(() => tip.tip.show);
       return {
@@ -1861,7 +2008,7 @@ function define(Vue) {
         <api-toolbar v-model="filter" :brand="brand" :stats="stats"></api-toolbar>
         <div class="wrap" id="list">
           <div v-if="empty" class="list-empty">没有匹配项</div>
-          <api-domain-section v-for="sec in sections" :key="sec.key" :sec="sec" :types="types" @toggle="collapse.toggle" @open-type="openTab" @tip="showTip" @tip-hide="tip.hide"></api-domain-section>
+          <api-domain-section v-for="sec in sections" :key="sec.key" :sec="sec" :types="types" @toggle="collapse.toggle" @open-type="openTab" @tip="showTip" @tip-hide="tip.hideSoon"></api-domain-section>
         </div>
       </main>
       <div class="api-scrim" :class="{ 'is-on': overlay && hasTabs }" @click="tabs.closeAll()"></div>
@@ -1869,12 +2016,12 @@ function define(Vue) {
         <template #tabs>
           <eih-tab-strip :tabs="tabList" :active="activeTab" :tab-class="tabClass" @select="tabs.select" @close="tabs.close"></eih-tab-strip>
         </template>
-        <api-type-detail v-if="activeTab && types[activeTab]" :name="activeTab" :types="types" :ops="ops" @open-type="openTab" @go-op="goOp" @tip="showTip" @tip-hide="tip.hide"></api-type-detail>
+        <api-type-detail v-if="activeTab && types[activeTab]" :name="activeTab" :types="types" :ops="ops" @open-type="openTab" @go-op="goOp" @tip="showTip" @tip-hide="tip.hideSoon"></api-type-detail>
       </eih-side-pane>
-      <eih-tooltip :show="tipShow" :style-pos="tipStyle" :measure-ref="tip.bindBox">
+      <eih-tooltip :show="tipShow" :style-pos="tipStyle" :measure-ref="tip.bindBox" @enter="tip.cancel" @leave="tip.hideSoon">
         <template v-if="tipView">
           <div class="tp-head"><span :class="tipView.cls">{{ tipView.kind }}</span><b>{{ tipView.name }}</b></div>
-          <div class="tp-sdl">{{ tipView.sdl }}</div>
+          <sdl-highlight class="tp-sdl" :source="tipView.sdl" :types="types" :interactive="false"></sdl-highlight>
           <div v-if="tipView.description" class="tp-foot">{{ tipView.description }}</div>
         </template>
       </eih-tooltip>

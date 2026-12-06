@@ -9,6 +9,7 @@ export function define() {
   return {
     name,
     props: {
+      tipId: { type: String, default: "tip" },
       show: { type: Boolean, default: false },
       stylePos: { type: Object, default: () => ({ display: "none" }) },
       variant: { type: String, default: "" },
@@ -23,6 +24,6 @@ export function define() {
       }
       return { setRoot };
     },
-    template: `<div class="eih-tip" id="tip" :class="{ 'is-ts': variant === 'ts' }" :style="stylePos" :ref="setRoot" @mouseenter="$emit('enter')" @mouseleave="$emit('leave')"><slot></slot></div>`,
+    template: `<div class="eih-tip" :id="tipId" :class="{ 'is-ts': variant === 'ts' }" :style="stylePos" :ref="setRoot" @mouseenter="$emit('enter')" @mouseleave="$emit('leave')"><slot></slot></div>`,
   };
 }

@@ -51,14 +51,20 @@ export function define(Vue) {
         const n = a.getAttribute("data-tip-table");
         if (n) emit("tip", n, a);
       }
+      function onOut(ev) {
+        const from = ev.target && ev.target.closest && ev.target.closest("[data-tip-table]");
+        if (!from) return;
+        const to = ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest("[data-tip-table]");
+        if (to !== from) emit("tip-hide");
+      }
       return {
         isAssoc, kindTag, parts, rels, nRel, endFk, nmRole, nmOther, nmCols,
-        naryOthers, naryCols, attrs, inCmt, onOver,
+        naryOthers, naryCols, attrs, inCmt, onOver, onOut,
       };
     },
-    template: `<div class="t-card" @mouseover="onOver" @mouseleave="$emit('tip-hide')">
+    template: `<div class="t-card" @mouseover="onOver" @mouseout="onOut" @mouseleave="$emit('tip-hide')">
       <div class="t-head">
-        <div class="t-name" :data-tip-table="table.name"><span class="sq" :style="{ background: table.color }"></span>{{ table.name }}<span v-if="kindTag" class="kind-tag">{{ kindTag }}</span></div>
+        <div class="t-name"><span class="sq" :style="{ background: table.color }"></span>{{ table.name }}<span v-if="kindTag" class="kind-tag">{{ kindTag }}</span></div>
         <div class="t-cmt">{{ table.comment || "" }}</div>
         <div class="t-meta">
           <span class="meta-chip">{{ table.domain }}</span>

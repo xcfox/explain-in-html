@@ -8,7 +8,7 @@ export function define(Vue) {
   return {
     name,
     props: { op: { type: Object, required: true }, types: { type: Object, required: true } },
-    emits: ["open-type"],
+    emits: ["open-type", "tip", "tip-hide"],
     setup(props) {
       const sig = computed(() => sigText(props.op));
       const kindCls = computed(() => props.op.kind ? props.op.kind[0] : "");
@@ -17,7 +17,7 @@ export function define(Vue) {
     },
     template: `<div class="op-row" :id="'op-' + op.name">
       <span class="chip-kind" :class="kindCls">{{ kindLabel }}</span>
-      <sdl-highlight :source="sig" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)"></sdl-highlight>
+      <sdl-highlight :source="sig" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)" @tip="(name, el) => $emit('tip', name, el)" @tip-hide="$emit('tip-hide')"></sdl-highlight>
     </div>`,
   };
 }

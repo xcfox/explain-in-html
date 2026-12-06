@@ -89,9 +89,11 @@ export function define(Vue) {
         }
       }
       function openTab(n) {
+        tip.hide();
         if (!wide.value) {
           mode.value = "list";
           drawer.closeMenu();
+          hashNav.setHash(n);
           nextTick(() => spy.scrollToName(n));
           return;
         }
@@ -108,9 +110,12 @@ export function define(Vue) {
       function onOpenList(n) {
         mode.value = "list";
         drawer.closeMenu();
+        hashNav.setHash(n);
         nextTick(() => spy.scrollToName(n));
       }
       function onNav(name) {
+        tip.hide();
+        hashNav.setHash(name);
         if (mode.value === "graph") goGraph(name);
         else {
           spy.scrollToName(name);
@@ -127,8 +132,32 @@ export function define(Vue) {
       function onResize(w) { paneW.value = w; }
       function onCommit(w) { persist.writeText(ERD_PANE_KEY, w); }
       function onScroll() { if (mode.value === "list") spy.onScroll(tableNames.value); }
+      function isEditable(el) {
+        if (!el) return false;
+        const t = el.tagName;
+        return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || !!el.isContentEditable;
+      }
+      function onKeydown(ev) {
+        if (ev.key === "Escape") {
+          if (tip.tip.show) { tip.hide(); return; }
+          if (drawer.menuOpen.value) { drawer.closeMenu(); return; }
+          const ae = typeof document !== "undefined" && document.activeElement;
+          if (ae && ae.id === "search" && ae.blur) ae.blur();
+          return;
+        }
+        if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !isEditable(ev.target)) {
+          ev.preventDefault();
+          if (drawer.sideOff.value && !drawer.menuOpen.value) drawer.openMenu();
+          const focus = () => {
+            const el = typeof document !== "undefined" && document.getElementById("search");
+            if (el && el.focus) { el.focus(); if (el.select) el.select(); }
+          };
+          if (typeof nextTick === "function") nextTick(focus);
+          else focus();
+        }
+      }
 
-      useHashNav(Vue, {
+      const hashNav = useHashNav(Vue, {
         onHash: name => {
           if (!name || !byName.value[name]) return;
           if (mode.value === "graph") goGraph(name);
@@ -143,6 +172,7 @@ export function define(Vue) {
 
       onMounted(() => {
         listen(typeof window !== "undefined" ? window : null, "scroll", onScroll, { passive: true });
+        listen(typeof window !== "undefined" ? window : null, "keydown", onKeydown);
       });
 
       const tipShow = computed(() => tip.tip.show);

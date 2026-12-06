@@ -8,7 +8,7 @@ export function define(Vue) {
   return {
     name,
     props: { name: { type: String, required: true }, types: { type: Object, required: true }, withId: { type: Boolean, default: false } },
-    emits: ["open-type"],
+    emits: ["open-type", "tip", "tip-hide"],
     setup(props) {
       const t = computed(() => props.types[props.name] || {});
       const label = computed(() => (KIND_LABEL[t.value.kind] || t.value.kind || "").toUpperCase());
@@ -22,7 +22,7 @@ export function define(Vue) {
         <span class="t-exp-name">{{ name }}</span>
       </div>
       <div v-if="t.description" class="t-desc">{{ t.description }}</div>
-      <sdl-highlight :source="t.sdl" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)"></sdl-highlight>
+      <sdl-highlight :source="t.sdl" :types="types" :self-type="name" @open-type="(n, ev) => $emit('open-type', n, ev)" @tip="(n, el) => $emit('tip', n, el)" @tip-hide="$emit('tip-hide')"></sdl-highlight>
     </div>`,
   };
 }

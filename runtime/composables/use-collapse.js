@@ -10,8 +10,14 @@ export function useCollapse(Vue, { key = API_COLLAPSE_KEY, storage } = {}) {
     collapsed.value = next;
     persist.writeJSON(key, next);
   }
+  function setOpen(id) {
+    if (!collapsed.value[id]) return;
+    const next = { ...collapsed.value, [id]: false };
+    collapsed.value = next;
+    persist.writeJSON(key, next);
+  }
   function isClosed(id, forceOpen) {
     return !forceOpen && !!collapsed.value[id];
   }
-  return { collapsed, toggle, isClosed };
+  return { collapsed, toggle, setOpen, isClosed };
 }

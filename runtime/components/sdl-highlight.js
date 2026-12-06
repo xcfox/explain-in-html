@@ -10,20 +10,27 @@ export function define(Vue) {
     props: {
       source: { type: String, default: "" },
       types: { type: Object, default: () => ({}) },
+      selfType: { type: String, default: "" },
+      interactive: { type: Boolean, default: true },
     },
-    emits: ["open-type"],
+    emits: ["open-type", "tip", "tip-hide"],
     setup(props, { emit }) {
       const tokens = computed(() => tokenizeSDL(props.source, props.types));
       function onType(e, typ) {
-        // 边界：若页面上已有 hash 锚点 #type-name，允许默认跳转；否则打开详情 tab。
-        const local = typeof document !== "undefined" && typ && document.getElementById("type-" + typ);
-        if (!local || e.metaKey || e.ctrlKey) {
-          e.preventDefault();
-          emit("open-type", typ, e);
-        }
+        if (!props.interactive || !typ) return;
+        emit("tip-hide");
+        emit("open-type", typ, e);
       }
-      return { tokens, onType };
+      function onEnter(e, typ) {
+        if (!props.interactive || !typ || typ === props.selfType) return;
+        emit("tip", typ, e.currentTarget);
+      }
+      function onLeave() {
+        if (!props.interactive) return;
+        emit("tip-hide");
+      }
+      return { tokens, onType, onEnter, onLeave };
     },
-    template: `<pre class="sdl"><template v-for="(tok, i) in tokens" :key="i"><a v-if="tok.href" class="tk-type" :href="tok.href" @click="onType($event, tok.name)">{{ tok.text }}</a><span v-else-if="tok.cls" :class="tok.cls">{{ tok.text }}</span><template v-else>{{ tok.text }}</template></template></pre>`,
+    template: `<pre class="sdl"><template v-for="(tok, i) in tokens" :key="i"><a v-if="interactive && tok.href" class="tk-type" :href="tok.href" @click="onType($event, tok.name)" @mouseenter="onEnter($event, tok.name)" @mouseleave="onLeave">{{ tok.text }}</a><span v-else-if="interactive && tok.refType && tok.refType !== selfType" class="tk-field tk-ref" @mouseenter="onEnter($event, tok.refType)" @mouseleave="onLeave">{{ tok.text }}</span><span v-else-if="tok.cls" :class="tok.cls">{{ tok.text }}</span><template v-else>{{ tok.text }}</template></template></pre>`,
   };
 }

@@ -26,7 +26,7 @@ export function define(Vue) {
       <div class="t-desc">{{ t.description || "" }}</div>
       <h2 class="sec">定义 <span class="n">SDL</span></h2>
       <div class="card">
-        <sdl-highlight :source="t.sdl" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)"></sdl-highlight>
+        <sdl-highlight :source="t.sdl" :types="types" :self-type="name" @open-type="(n, ev) => $emit('open-type', n, ev)" @tip="(n, el) => $emit('tip', n, el)" @tip-hide="$emit('tip-hide')"></sdl-highlight>
       </div>
       <template v-if="refs.length">
         <h2 class="sec">引用 <span class="n">REFERENCES · {{ refs.length }}</span></h2>
@@ -37,7 +37,7 @@ export function define(Vue) {
       <template v-if="users.length">
         <h2 class="sec">使用此类型的操作 <span class="n">USED BY · {{ users.length }}</span></h2>
         <div class="card">
-          <a v-for="u in users" :key="u.name" class="use-row" :href="'#op-' + u.name" @click="$emit('go-op', u.name)">
+          <a v-for="u in users" :key="u.name" class="use-row" :href="'#op-' + u.name" @click="$emit('go-op', u.name, $event)">
             <span class="qm" :class="initial(u.kind)">{{ initial(u.kind).toUpperCase() }}</span>
             <span class="nm">{{ u.name }}</span>
             <span class="ds">{{ u.description || "" }}</span>

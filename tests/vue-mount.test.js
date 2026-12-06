@@ -726,3 +726,141 @@ test("在组名 text.hull-t 上拖动可整组平移该域节点，其它域不�
     app.unmount();
   });
 });
+
+test("API 页 SDL 悬停预览：类型链接与变量名均可触发，tooltip 支持高亮与移入保活", async () => {
+  const api = exampleApi();
+  await withMount(async ({ Vue, document, win }) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const app = Vue.createApp({
+      setup() { return { api }; },
+      template: `<api-explorer ref="ex" :api="api"></api-explorer>`,
+    });
+    registerApi(app, Vue);
+    const inst = app.mount(host);
+    await flush(Vue, 20);
+    const ex = inst.$refs.ex;
+
+    const opTypeLink = host.querySelector(".op-row a.tk-type");
+    assert.ok(opTypeLink, "操作签名中应有类型链接");
+    opTypeLink.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: false }));
+    await flush(Vue, 300);
+    assert.equal(ex.tip.tip.show, true);
+    assert.equal(ex.tip.tip.payload, opTypeLink.textContent.trim());
+    assert.ok(host.querySelector("#tip pre.sdl.tp-sdl"), "tooltip 内应使用 sdl-highlight 高亮");
+
+    // 离开后移入 tooltip 可取消隐藏
+    opTypeLink.dispatchEvent(new win.MouseEvent("mouseleave", { bubbles: false }));
+    const tipEl = host.querySelector("#tip");
+    tipEl.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: false }));
+    await flush(Vue, 120);
+    assert.equal(ex.tip.tip.show, true, "移入 tooltip 后不应自动隐藏");
+
+    // 悬停字段/参数变量名也能预览对应自定义类型
+    const refField = host.querySelector(".op-row span.tk-field.tk-ref, .t-exp span.tk-field.tk-ref");
+    assert.ok(refField, "应有带自定义引用类型的变量 token");
+    tipEl.dispatchEvent(new win.MouseEvent("mouseleave", { bubbles: false }));
+    await flush(Vue, 120);
+    assert.equal(ex.tip.tip.show, false);
+    refField.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: false }));
+    await flush(Vue, 300);
+    assert.equal(ex.tip.tip.show, true);
+    assert.ok(ex.types[ex.tip.tip.payload], "变量悬停应预览有效自定义类型");
+
+    // Escape 可立即关闭 tooltip
+    win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush(Vue);
+    assert.equal(ex.tip.tip.show, false);
+    app.unmount();
+  });
+});
+
+test("API 页折叠域跳转自动展开、hash 打开右侧 tab、快捷键聚焦搜索", async () => {
+  const api = exampleApi();
+  await withMount(async ({ Vue, document, win }) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const app = Vue.createApp({
+      setup() { return { api }; },
+      template: `<api-explorer ref="ex" :api="api"></api-explorer>`,
+    });
+    registerApi(app, Vue);
+    const inst = app.mount(host);
+    await flush(Vue, 20);
+    const ex = inst.$refs.ex;
+
+    // 折叠含返回类型的域，点击该展开类型应自动展开域而非静默无反应
+    const secWithExp = ex.sections.find(s => s.expands.length > 0 && s.ops.length > 0);
+    assert.ok(secWithExp);
+    ex.collapse.toggle(secWithExp.key);
+    await flush(Vue);
+    assert.equal(ex.collapse.collapsed.value[secWithExp.key], true);
+    const expName = secWithExp.expands[0].name;
+    ex.openTab(expName, { defaultPrevented: false, preventDefault() {}, metaKey: false, ctrlKey: false });
+    await flush(Vue);
+    assert.equal(ex.collapse.collapsed.value[secWithExp.key], false, "跳转到折叠域内的展开类型应自动展开域");
+
+    // 折叠后调用 goOp 也应自动展开域
+    ex.collapse.toggle(secWithExp.key);
+    await flush(Vue);
+    ex.goOp(secWithExp.ops[0].name);
+    await flush(Vue);
+    assert.equal(ex.collapse.collapsed.value[secWithExp.key], false, "goOp 应自动展开被折叠的操作所在域");
+
+    // hash 指向未就地展开的 input 类型时自动打开右侧 tab
+    const inputName = Object.keys(ex.types).find(k => ex.types[k].kind === "input");
+    assert.ok(inputName);
+    win.location.hash = "#type-" + inputName;
+    win.dispatchEvent(new win.Event("hashchange"));
+    await flush(Vue);
+    assert.equal(ex.activeTab, inputName);
+
+    // `/` 快捷键聚焦搜索框
+    const search = host.querySelector("#search");
+    let focused = false;
+    search.focus = () => { focused = true; };
+    win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "/", bubbles: true }));
+    assert.equal(focused, true);
+    app.unmount();
+  });
+});
+
+test("ERD 页双 tooltip 不重名、卡片移出链接即隐藏、导航写 hash", async () => {
+  const schema = exampleErd();
+  await withMount(async ({ Vue, document, win }) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const app = Vue.createApp({
+      setup() { return { schema }; },
+      template: `<erd-explorer ref="ex" :schema="schema"></erd-explorer>`,
+    });
+    registerErd(app, Vue);
+    const inst = app.mount(host);
+    await flush(Vue, 20);
+    const ex = inst.$refs.ex;
+
+    assert.equal(host.querySelectorAll("#tip").length, 1, "主 tooltip 唯一 #tip");
+    assert.equal(host.querySelectorAll("#eih-graph-tip").length, 1, "关系图 tooltip 使用 #eih-graph-tip");
+
+    // 切列表并悬停卡片内关系链接，再移到卡片空白区应触发隐藏
+    ex.setMode("list");
+    await flush(Vue);
+    const link = host.querySelector(".t-card a[data-tip-table]");
+    assert.ok(link, "卡片关系链接应带 data-tip-table");
+    const card = link.closest(".t-card");
+    const blank = card.querySelector(".t-cmt") || card;
+    link.dispatchEvent(new win.MouseEvent("mouseover", { bubbles: true }));
+    await flush(Vue, 300);
+    assert.equal(ex.tip.tip.show, true);
+    link.dispatchEvent(new win.MouseEvent("mouseout", { bubbles: true, relatedTarget: blank }));
+    await flush(Vue, 120);
+    assert.equal(ex.tip.tip.show, false, "移离卡片内表链接到空白区后 tooltip 应隐藏");
+
+    // 点击导航应更新 hash 并隐藏残留 tooltip
+    const firstTable = schema.tables[0].name;
+    ex.onNav(firstTable);
+    await flush(Vue);
+    assert.equal(win.location.hash, "#" + firstTable);
+    app.unmount();
+  });
+});

@@ -452,7 +452,7 @@
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px;
-    box-shadow: var(--shadow-lg); font-size: 12px;
+    box-shadow: var(--shadow-lg); pointer-events: none; font-size: 12px;
     max-height: min(72vh, 680px); overflow-y: auto; overscroll-behavior: contain;
   }
   #tip.is-ts, #eih-graph-tip.is-ts {
@@ -961,6 +961,17 @@ function tokenizeSDL(src, types = {}) {
       } else out.push({ text: tok, cls: "tk-field" });
     } else if (/\s/.test(tok)) out.push({ text: tok, cls: "" });
     else out.push({ text: tok, cls: "tk-pun" });
+  }
+  // 将 `field: [CustomType!]!` 中的字段/参数名（含 input/type 等同名参数）关联到被引用的自定义类型，支持悬停变量查看类型详情。
+  for (let i = 0; i < out.length; i++) {
+    if (out[i].cls !== "tk-field" && out[i].cls !== "tk-kw") continue;
+    let j = i + 1;
+    while (j < out.length && out[j].cls === "") j++;
+    if (j >= out.length || out[j].cls !== "tk-pun" || out[j].text !== ":") continue;
+    out[i].cls = "tk-field";
+    j++;
+    while (j < out.length && (out[j].cls === "" || (out[j].cls === "tk-pun" && (out[j].text === "[" || out[j].text === "]" || out[j].text === "!")))) j++;
+    if (j < out.length && out[j].name) out[i].refType = out[j].name;
   }
   return out;
 }
@@ -2768,14 +2779,20 @@ function define(Vue) {
         const n = a.getAttribute("data-tip-table");
         if (n) emit("tip", n, a);
       }
+      function onOut(ev) {
+        const from = ev.target && ev.target.closest && ev.target.closest("[data-tip-table]");
+        if (!from) return;
+        const to = ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest("[data-tip-table]");
+        if (to !== from) emit("tip-hide");
+      }
       return {
         isAssoc, kindTag, parts, rels, nRel, endFk, nmRole, nmOther, nmCols,
-        naryOthers, naryCols, attrs, inCmt, onOver,
+        naryOthers, naryCols, attrs, inCmt, onOver, onOut,
       };
     },
-    template: `<div class="t-card" @mouseover="onOver" @mouseleave="$emit('tip-hide')">
+    template: `<div class="t-card" @mouseover="onOver" @mouseout="onOut" @mouseleave="$emit('tip-hide')">
       <div class="t-head">
-        <div class="t-name" :data-tip-table="table.name"><span class="sq" :style="{ background: table.color }"></span>{{ table.name }}<span v-if="kindTag" class="kind-tag">{{ kindTag }}</span></div>
+        <div class="t-name"><span class="sq" :style="{ background: table.color }"></span>{{ table.name }}<span v-if="kindTag" class="kind-tag">{{ kindTag }}</span></div>
         <div class="t-cmt">{{ table.comment || "" }}</div>
         <div class="t-meta">
           <span class="meta-chip">{{ table.domain }}</span>
@@ -3184,6 +3201,7 @@ function define() {
   return {
     name,
     props: {
+      tipId: { type: String, default: "tip" },
       show: { type: Boolean, default: false },
       stylePos: { type: Object, default: () => ({ display: "none" }) },
       variant: { type: String, default: "" },
@@ -3198,7 +3216,7 @@ function define() {
       }
       return { setRoot };
     },
-    template: `<div class="eih-tip" id="tip" :class="{ 'is-ts': variant === 'ts' }" :style="stylePos" :ref="setRoot" @mouseenter="$emit('enter')" @mouseleave="$emit('leave')"><slot></slot></div>`,
+    template: `<div class="eih-tip" :id="tipId" :class="{ 'is-ts': variant === 'ts' }" :style="stylePos" :ref="setRoot" @mouseenter="$emit('enter')" @mouseleave="$emit('leave')"><slot></slot></div>`,
   };
 }
 
@@ -3683,7 +3701,7 @@ function define(Vue) {
       </svg>
       <erd-graph-legend :items="legend" :focus="focusDomain" @toggle="sel.toggleDomain"></erd-graph-legend>
       <erd-graph-toolbar :show-ref="showRef" :show-hull="showHull" @update:showRef="v => showRef = v" @update:showHull="v => showHull = v" @zoom-in="pz.zoomBy(1.45)" @zoom-out="pz.zoomBy(1/1.45)" @fit="pz.fit()" @relayout="relayout"></erd-graph-toolbar>
-      <eih-tooltip :show="tipShow" :style-pos="tipStyle" :measure-ref="tip.bindBox" variant="">
+      <eih-tooltip tip-id="eih-graph-tip" :show="tipShow" :style-pos="tipStyle" :measure-ref="tip.bindBox" variant="">
         <template v-if="edgeTip && edgeTip.kind === 'n:m'">
           <div class="tp-head"><b>{{ edgeTip.via }}</b><span class="dom">N:M 关系表</span></div>
           <div class="tp-row"><span class="tp-n">{{ edgeTip.a }}</span><span class="tp-t">↔ {{ edgeTip.b }}</span></div>
@@ -3803,9 +3821,11 @@ function define(Vue) {
         }
       }
       function openTab(n) {
+        tip.hide();
         if (!wide.value) {
           mode.value = "list";
           drawer.closeMenu();
+          hashNav.setHash(n);
           nextTick(() => spy.scrollToName(n));
           return;
         }
@@ -3822,9 +3842,12 @@ function define(Vue) {
       function onOpenList(n) {
         mode.value = "list";
         drawer.closeMenu();
+        hashNav.setHash(n);
         nextTick(() => spy.scrollToName(n));
       }
       function onNav(name) {
+        tip.hide();
+        hashNav.setHash(name);
         if (mode.value === "graph") goGraph(name);
         else {
           spy.scrollToName(name);
@@ -3841,8 +3864,32 @@ function define(Vue) {
       function onResize(w) { paneW.value = w; }
       function onCommit(w) { persist.writeText(ERD_PANE_KEY, w); }
       function onScroll() { if (mode.value === "list") spy.onScroll(tableNames.value); }
+      function isEditable(el) {
+        if (!el) return false;
+        const t = el.tagName;
+        return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || !!el.isContentEditable;
+      }
+      function onKeydown(ev) {
+        if (ev.key === "Escape") {
+          if (tip.tip.show) { tip.hide(); return; }
+          if (drawer.menuOpen.value) { drawer.closeMenu(); return; }
+          const ae = typeof document !== "undefined" && document.activeElement;
+          if (ae && ae.id === "search" && ae.blur) ae.blur();
+          return;
+        }
+        if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !isEditable(ev.target)) {
+          ev.preventDefault();
+          if (drawer.sideOff.value && !drawer.menuOpen.value) drawer.openMenu();
+          const focus = () => {
+            const el = typeof document !== "undefined" && document.getElementById("search");
+            if (el && el.focus) { el.focus(); if (el.select) el.select(); }
+          };
+          if (typeof nextTick === "function") nextTick(focus);
+          else focus();
+        }
+      }
 
-      useHashNav(Vue, {
+      const hashNav = useHashNav(Vue, {
         onHash: name => {
           if (!name || !byName.value[name]) return;
           if (mode.value === "graph") goGraph(name);
@@ -3857,6 +3904,7 @@ function define(Vue) {
 
       onMounted(() => {
         listen(typeof window !== "undefined" ? window : null, "scroll", onScroll, { passive: true });
+        listen(typeof window !== "undefined" ? window : null, "keydown", onKeydown);
       });
 
       const tipShow = computed(() => tip.tip.show);

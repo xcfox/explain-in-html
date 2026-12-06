@@ -315,7 +315,7 @@ export function define(Vue) {
       </svg>
       <erd-graph-legend :items="legend" :focus="focusDomain" @toggle="sel.toggleDomain"></erd-graph-legend>
       <erd-graph-toolbar :show-ref="showRef" :show-hull="showHull" @update:showRef="v => showRef = v" @update:showHull="v => showHull = v" @zoom-in="pz.zoomBy(1.45)" @zoom-out="pz.zoomBy(1/1.45)" @fit="pz.fit()" @relayout="relayout"></erd-graph-toolbar>
-      <eih-tooltip :show="tipShow" :style-pos="tipStyle" :measure-ref="tip.bindBox" variant="">
+      <eih-tooltip tip-id="eih-graph-tip" :show="tipShow" :style-pos="tipStyle" :measure-ref="tip.bindBox" variant="">
         <template v-if="edgeTip && edgeTip.kind === 'n:m'">
           <div class="tp-head"><b>{{ edgeTip.via }}</b><span class="dom">N:M 关系表</span></div>
           <div class="tp-row"><span class="tp-n">{{ edgeTip.a }}</span><span class="tp-t">↔ {{ edgeTip.b }}</span></div>

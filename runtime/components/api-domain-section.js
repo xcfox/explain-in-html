@@ -13,9 +13,9 @@ export function define() {
       </div>
       <div class="dom-body">
         <div v-if="sec.ops.length" class="card">
-          <api-op-row v-for="o in sec.ops" :key="o.name" :op="o" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)"></api-op-row>
+          <api-op-row v-for="o in sec.ops" :key="o.name" :op="o" :types="types" @open-type="(name, ev) => $emit('open-type', name, ev)" @tip="(n, el) => $emit('tip', n, el)" @tip-hide="$emit('tip-hide')"></api-op-row>
         </div>
-        <api-type-expand v-for="e in sec.expands" :key="e.name" :name="e.name" :types="types" :with-id="e.withId" @open-type="(name, ev) => $emit('open-type', name, ev)"></api-type-expand>
+        <api-type-expand v-for="e in sec.expands" :key="e.name" :name="e.name" :types="types" :with-id="e.withId" @open-type="(name, ev) => $emit('open-type', name, ev)" @tip="(n, el) => $emit('tip', n, el)" @tip-hide="$emit('tip-hide')"></api-type-expand>
         <template v-if="sec.restTypes.length">
           <div class="t-sub">类型 <span class="n">{{ sec.restTypes.length }}</span></div>
           <div class="tchips">

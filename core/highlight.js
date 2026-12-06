@@ -34,6 +34,17 @@ export function tokenizeSDL(src, types = {}) {
     } else if (/\s/.test(tok)) out.push({ text: tok, cls: "" });
     else out.push({ text: tok, cls: "tk-pun" });
   }
+  // 将 `field: [CustomType!]!` 中的字段/参数名（含 input/type 等同名参数）关联到被引用的自定义类型，支持悬停变量查看类型详情。
+  for (let i = 0; i < out.length; i++) {
+    if (out[i].cls !== "tk-field" && out[i].cls !== "tk-kw") continue;
+    let j = i + 1;
+    while (j < out.length && out[j].cls === "") j++;
+    if (j >= out.length || out[j].cls !== "tk-pun" || out[j].text !== ":") continue;
+    out[i].cls = "tk-field";
+    j++;
+    while (j < out.length && (out[j].cls === "" || (out[j].cls === "tk-pun" && (out[j].text === "[" || out[j].text === "]" || out[j].text === "!")))) j++;
+    if (j < out.length && out[j].name) out[i].refType = out[j].name;
+  }
   return out;
 }
 
